@@ -1,0 +1,6 @@
+# smoke-tested with coqui-tts (TTS) on python 3.10-3.14
+coqui-tts
+torch
+soundfile
+pyarrow
+huggingface_hub

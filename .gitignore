@@ -1,0 +1,11 @@
+artifacts/
+data/
+runs/
+ckpts/
+*.wav
+*.ogg
+*.pth
+*.parquet
+__pycache__/
+.venv/
+*.egg-info/
