@@ -1,72 +1,71 @@
 # TunAI Voice
 
-**Tunisian Derja text-to-speech, and a recipe to train your own voice on it.**
+Text-to-speech for Tunisian Derja, plus the recipe to train your own voice.
 
-Built on XTTS v2 fine-tuned on Tunisian Arabic (TUNIFRA corpus + FLEURS-EG
-bootstrap), with an F5-TTS lane that trains on a free Kaggle GPU. Give it a
-10-second reference clip of any voice and it speaks your Derja text in that
-voice.
+It's XTTS v2 fine-tuned on Tunisian Arabic (the TUNIFRA corpus, with a FLEURS-EG
+bootstrap). Give it a 10 second clip of any voice and it reads your Derja text
+in that voice. There's also an F5-TTS notebook that trains on a free Kaggle GPU.
 
-[![License: All rights reserved](https://img.shields.io/badge/License-All_Rights_Reserved-red.svg)](LICENSE)
+[![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue)](requirements.txt)
 
-## Why this exists
+## Why
 
-Arabic TTS models speak MSA. Nobody speaks MSA at home. Tunisia talks Derja —
-and mixes it with French mid-sentence — and general-purpose multilingual
-models mangle both. This project is the working recipe for a voice that
-actually sounds Tunisian, plus everything you need to train **your own** voice
-or dialect the same way.
+Arabic TTS models speak MSA, and nobody speaks MSA at home. In Tunisia we speak
+Derja and switch to French mid-sentence, and the big multilingual models get
+both wrong. This repo is what I used to get a voice that sounds Tunisian, and
+everything you need to train your own voice or dialect the same way.
 
-## Quickstart — speak Derja
+## Quickstart
 
 ```bash
 pip install -r requirements.txt
 
-# weights live on Hugging Face (downloaded once, then cached)
+# the weights come from Hugging Face and are cached after the first run
 python infer.py --ckpt Mui17/tunisian-xtts-v1 \
     --ref my-voice.wav \
     --text "صباح الخير، كيفاش حالك اليوم؟" \
     --out hello.wav
 ```
 
-- `--ref` = 6+ seconds of clean audio from the voice you want to clone
-- `--lang ar` is the default; the fine-tune is tuned for Tunisian Derja
-- a local checkpoint dir (with `model.pth`, `config.json`, `vocab.json`) also
-  works in `--ckpt`
+- `--ref` is 6+ seconds of clean audio of the voice you want
+- `--lang` defaults to `ar`, which is what the fine-tune was trained on
+- `--ckpt` also takes a local run dir from `train_xtts.py`
 
 ## Train your own voice
 
-**On your GPU (XTTS v2 fine-tune):**
+On your own GPU (XTTS v2):
 
 ```bash
-python data/prepare.py --out data/tunifra     # ~2-15s clips + metadata.csv
-python train_xtts.py --data data/tunifra --out runs/myvoice
-python infer.py --ckpt runs/myvoice/... --ref target-voice.wav --text "..."
+python data/prepare.py --out data/tunifra
+python train_xtts.py --data data/tunifra --out runs/myvoice --ref target-voice.wav
+python infer.py --ckpt runs/myvoice/<run-folder> --ref target-voice.wav --text "..."
 ```
 
-**No GPU? (F5-TTS lane on Kaggle, free T4/P100):** open
-[`kaggle/f5_finetune.ipynb`](kaggle/f5_finetune.ipynb) — data prep, resume,
-training and synthesis are all in there. Kaggle sessions cap at ~12h; save a
-Version and the notebook resumes from your checkpoints next session.
+No GPU? Open [`kaggle/f5_finetune.ipynb`](kaggle/f5_finetune.ipynb) on Kaggle
+(free T4 or P100). It does data prep, training, resuming and a test sample.
+Kaggle stops sessions at about 12 hours, so save a version and the next session
+picks up from your checkpoints.
 
-## What's inside
+## What's in here
 
-- `infer.py` — voice-cloning inference CLI (local checkpoint or HF weights)
-- `train_xtts.py` — XTTS v2 GPT fine-tune (single GPU)
-- `data/prepare.py` — TUNIFRA → wavs + metadata.csv dataset builder
-- `kaggle/f5_finetune.ipynb` — the zero-GPU-at-home training lane
-- the `mui17` voice — the first fine-tune, as the reference artifact
+- `infer.py`: voice cloning CLI, local checkpoint or HF weights
+- `train_xtts.py`: XTTS v2 GPT fine-tune on one GPU
+- `data/prepare.py`: turns TUNIFRA into wavs + metadata.csv
+- `kaggle/f5_finetune.ipynb`: the F5-TTS lane for people without a GPU
+- `Mui17/tunisian-xtts-v1` on Hugging Face: the first fine-tuned voice
 
 ## Contributing
 
 Issues labeled [`ready`](https://github.com/mahmoudsegni/tunai-voice/labels/ready)
-are picked to be well-scoped for outside contributors — grab one, no need to
-ask first. See [CONTRIBUTING.md](CONTRIBUTING.md).
+are scoped so you can pick one up without asking first. See
+[CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
-Source-available, all rights reserved — see [LICENSE](LICENSE). The base XTTS
-v2 model is Coqui CPML (non-commercial); fine-tunes inherit that. The demo
-checkpoint `Mui17/tunisian-xtts-v1` is distributed on Hugging Face under its
-published terms.
+The code in this repo is Apache 2.0, see [LICENSE](LICENSE).
+
+The models are a different story. XTTS v2 is released under the Coqui Public
+Model License, which is non-commercial, so the fine-tuned XTTS weights carry
+the same restriction. The F5-TTS base model used by the Kaggle notebook is
+CC-BY-NC, also non-commercial.

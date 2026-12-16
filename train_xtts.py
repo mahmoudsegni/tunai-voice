@@ -1,46 +1,64 @@
 #!/usr/bin/env python3
-"""tunai-voice — fine-tune XTTS v2 on your own Derja/Arabic dataset.
+"""Fine-tune XTTS v2 on a Derja (or any Arabic) dataset.
 
-Prep: put wavs + metadata.csv (lines of `wavs/file.wav|text`) in a dataset dir
-(see data/prepare.py to build one from TUNIFRA in minutes).
+The dataset dir needs wavs/ and an LJSpeech-style metadata.csv
+(id|text|text). data/prepare.py builds one from TUNIFRA.
 
-Run on a single GPU (>=16GB, or lower batch size + enable mixed precision):
     python train_xtts.py --data data/tunifra --out runs/myvoice
 
-Then point infer.py at the best checkpoint dir it prints.
+Needs one GPU with ~16GB. If you run out of memory, lower --batch and
+raise --grad-accum so batch * grad_accum stays around 250.
 """
 import argparse
 import glob
 import os
+import shutil
 
-import torch
-from trainer import Trainer, TrainerArgs  # coqui-tts's bundled trainer package
+from huggingface_hub import hf_hub_download
+from trainer import Trainer, TrainerArgs
 
-from TTS.tts.configs.shared_configs import BaseDatasetConfig
-from TTS.tts.configs.xtts_config import XttsConfig
-from TTS.tts.layers.xtts.trainer.gpt_trainer import (
-    GPTArgs,
-    GPTTrainer,
-    XttsAudioConfig,
-)
-from TTS.tts.models.xtts import Xtts
-from TTS.utils.manage import ModelManager
+from TTS.config.shared_configs import BaseDatasetConfig
+from TTS.tts.configs.xtts_config import XttsAudioConfig
+from TTS.tts.datasets import load_tts_samples
+from TTS.tts.layers.xtts.trainer.gpt_trainer import GPTArgs, GPTTrainer, GPTTrainerConfig
+
+BASE_REPO = "coqui/XTTS-v2"
+
+
+def base_file(name):
+    return hf_hub_download(BASE_REPO, name)
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--data", required=True, help="dataset dir with metadata.csv")
-    ap.add_argument("--out", required=True, help="output dir for checkpoints")
-    ap.add_argument("--lang", default="ar", help="language code of the data")
+    ap = argparse.ArgumentParser(description="Fine-tune XTTS v2")
+    ap.add_argument("--data", required=True, help="dataset dir with wavs/ and metadata.csv")
+    ap.add_argument("--out", required=True, help="where checkpoints go")
+    ap.add_argument("--lang", default="ar")
     ap.add_argument("--epochs", type=int, default=10)
-    ap.add_argument("--batch", type=int, default=4)
+    ap.add_argument("--batch", type=int, default=3)
+    ap.add_argument("--grad-accum", type=int, default=84)
     ap.add_argument("--lr", type=float, default=5e-6)
+    ap.add_argument("--ref", help="voice clip used for the test samples during training")
     args = ap.parse_args()
 
-    mm = ModelManager()
-    base_model_path, base_config_path, _ = mm.download_model("tts_models/multilingual/xtts_v2")
+    vocab = base_file("vocab.json")
+    model_args = GPTArgs(
+        max_conditioning_length=132300,  # 6s at 22.05kHz
+        min_conditioning_length=66150,  # 3s
+        max_wav_length=255995,  # ~11.6s
+        max_text_length=200,
+        mel_norm_file=base_file("mel_stats.pth"),
+        dvae_checkpoint=base_file("dvae.pth"),
+        xtts_checkpoint=base_file("model.pth"),
+        tokenizer_file=vocab,
+        gpt_num_audio_tokens=1026,
+        gpt_start_audio_token=1024,
+        gpt_stop_audio_token=1025,
+        gpt_use_masking_gt_prompt_approach=True,
+        gpt_use_perceiver_resampler=True,
+    )
 
-    dataset_config = BaseDatasetConfig(
+    dataset = BaseDatasetConfig(
         formatter="ljspeech",
         dataset_name=os.path.basename(os.path.normpath(args.data)),
         path=os.path.abspath(args.data),
@@ -48,59 +66,59 @@ def main():
         language=args.lang,
     )
 
-    gpt_args = GPTArgs(
-        max_conditioning_seconds=15,
-        min_conditioning_seconds=3,
-        max_wav_length=15,
-        max_text_length=200,
-        gpt_batch_size=args.batch,
-        mixed_precision=False,
-        optimizer_wd_only_on_weights=True,
-        learning_rate=args.lr,
-        low_lr=1e-5,
-        weight_decay=1e-2,
-    )
+    tests = []
+    if args.ref:
+        tests = [{"text": "صباح الخير، كيفاش حالك اليوم؟", "speaker_wav": [args.ref], "language": args.lang}]
 
-    audio_config = XttsAudioConfig(sample_rate=22050, output_sample_rate=24000)
-
-    config = XttsConfig(
+    config = GPTTrainerConfig(
+        output_path=args.out,
         run_name=os.path.basename(os.path.normpath(args.out)),
-        model_args=gpt_args,
-        audio=audio_config,
-        batch_size=args.batch,
+        model_args=model_args,
+        audio=XttsAudioConfig(sample_rate=22050, dvae_sample_rate=22050, output_sample_rate=24000),
+        datasets=[dataset],
         epochs=args.epochs,
-        languages=[args.lang],
-        text_separator="\n",
+        batch_size=args.batch,
+        eval_batch_size=args.batch,
+        batch_group_size=48,
+        num_loader_workers=4,
+        eval_split_max_size=256,
         print_step=50,
-        print_eval=False,
+        plot_step=100,
         save_step=1000,
         save_n_checkpoints=2,
         save_checkpoints=True,
-        output_path=args.out,
-        datasets=[dataset_config],
-        model_dir=base_model_path,
-        num_chars=255,
-        temperature=0.75,
-        length_penalty=1.0,
-        repetition_penalty=5.0,
-        decoder_input_dim=1024,
-        decoder_output_dim=576,
+        print_eval=False,
+        optimizer="AdamW",
+        optimizer_wd_only_on_weights=True,
+        optimizer_params={"betas": [0.9, 0.96], "eps": 1e-8, "weight_decay": 1e-2},
+        lr=args.lr,
+        test_sentences=tests,
     )
 
-    model = GPTTrainer.init_from_config(config)
+    model = GPTTrainer(config)
+    train_samples, eval_samples = load_tts_samples(
+        config,
+        eval_split=True,
+        eval_split_max_size=config.eval_split_max_size,
+        eval_split_size=config.eval_split_size,
+    )
+
     trainer = Trainer(
-        TrainerArgs(restore_path=None, skip_train_step=False),
+        TrainerArgs(restore_path=None, skip_train_epoch=False, grad_accum_steps=args.grad_accum),
         config,
         output_path=args.out,
         model=model,
+        train_samples=train_samples,
+        eval_samples=eval_samples,
     )
     trainer.fit()
 
-    # point infer.py at the final/best checkpoint dir
-    ckpts = sorted(glob.glob(os.path.join(args.out, "*", "best_model.pth")))
-    last = sorted(glob.glob(os.path.join(args.out, "*", "GPT_*", "*.pth")))
-    for c in (ckpts or last)[-1:]:
-        print(f"\nnext: python infer.py --ckpt {os.path.dirname(c)} --ref <voice.wav> ...")
+    # infer.py wants vocab.json next to the checkpoint
+    best = sorted(glob.glob(os.path.join(args.out, "*", "best_model.pth")), key=os.path.getmtime)
+    if best:
+        run_dir = os.path.dirname(best[-1])
+        shutil.copy(vocab, os.path.join(run_dir, "vocab.json"))
+        print(f"\ndone. try: python infer.py --ckpt {run_dir} --ref voice.wav --text \"...\"")
 
 
 if __name__ == "__main__":

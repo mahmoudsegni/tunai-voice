@@ -1,23 +1,21 @@
-# Contributing to TunAI Voice
+# Contributing
 
-Thanks for your interest! TunAI Voice is a Tunisian Derja text-to-speech model
-and the training recipe behind it — inference, fine-tuning, datasets, eval.
+Thanks for taking a look. This repo is Tunisian Derja TTS: inference,
+fine-tuning, datasets and (soon) evaluation.
 
-## How to help
+## Picking something up
 
 Issues labeled [`ready`](https://github.com/mahmoudsegni/tunai-voice/labels/ready)
-are scoped so you can pick one up without asking. Open a PR against `main`
-referencing the issue number.
+are scoped so you can start without asking. Open a PR against `main` and
+mention the issue number.
 
 ## Ground rules
 
-- **License assignment:** this project is source-available (all rights
-  reserved). By submitting a contribution you assign its copyright to the
-  project owner. If that's a blocker for you, say so in the issue before
-  writing code — no hard feelings.
-- One PR per issue, small diffs beat big ones.
-- Anything you trained belongs to you — the assignment covers contributions to
-  this repository only, not checkpoints you produce with it.
+- Contributions are accepted under the same Apache 2.0 license as the rest of
+  the code.
+- One PR per issue. Small diffs are easier to review than big ones.
+- Checkpoints you train with this code are yours. Keep in mind the base models
+  are non-commercial (see the License section of the README).
 
 ## Dev setup
 
@@ -27,5 +25,5 @@ pip install -r requirements.txt
 python data/prepare.py --out data/tunifra
 ```
 
-CPU is enough to run `infer.py` (slow but fine for testing); training wants a
+`infer.py` runs on CPU (slowly), which is fine for testing. Training needs a
 GPU or the Kaggle notebook.

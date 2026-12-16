@@ -1,5 +1,6 @@
 artifacts/
-data/
+data/*
+!data/prepare.py
 runs/
 ckpts/
 *.wav
